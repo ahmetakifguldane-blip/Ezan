@@ -7,16 +7,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import kotlin.math.roundToInt
 
 class EzanService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var previousAlarmVol: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -36,34 +39,65 @@ class EzanService : Service() {
             acquire(8 * 60 * 1000L)
         }
 
+        applyAutoVolume()
         createChannel()
+
         val stopIntent = Intent(this, EzanService::class.java).apply { action = "STOP" }
-        val stopPi = PendingIntent.getService(
-            this, 2001, stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val title = if (type == "uyari") "Uyarı: $prayer" else "$prayer Vakti"
+        val stopPi = PendingIntent.getService(this, 2001, stopIntent, AlarmScheduler.piFlags())
+
+        val title = when (type) {
+            "uyari" -> "Uyarı: $prayer"
+            "dua" -> "Ezan Duası"
+            else -> "$prayer Vakti"
+        }
         val notification = NotificationCompat.Builder(this, "ezan_channel")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(district)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_pause, "DURDUR", stopPi)
             .setOngoing(true)
             .build()
 
         startForeground(1, notification)
 
-        if (type == "uyari") {
-            playRaw(R.raw.uyari_sesi, onFinished = { stopSelf() })
-        } else {
-            // Önce ezan okunur, biter bitmez otomatik dua okunur
-            playRaw(R.raw.ezan_sesi, onFinished = {
-                playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
-            })
+        when (type) {
+            "uyari" -> playRaw(R.raw.uyari_sesi, onFinished = { stopSelf() })
+            "dua" -> playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
+            else -> {
+                playRaw(R.raw.ezan_sesi, onFinished = {
+                    playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
+                })
+            }
         }
         return START_NOT_STICKY
+    }
+
+    private fun applyAutoVolume() {
+        val pct = AlarmScheduler.getAutoVolumePct(this)
+        if (pct <= 0) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (previousAlarmVol == null) {
+                previousAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            }
+            val targetVol = (maxVol * (pct / 100.0)).roundToInt().coerceIn(1, maxVol)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreVolume() {
+        val prev = previousAlarmVol ?: return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
+        } catch (_: Exception) {
+        }
+        previousAlarmVol = null
     }
 
     private fun playRaw(resId: Int, onFinished: () -> Unit) {
@@ -111,6 +145,7 @@ class EzanService : Service() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 setSound(null, null)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .createNotificationChannel(ch)
@@ -120,7 +155,9 @@ class EzanService : Service() {
     override fun onDestroy() {
         mediaPlayer?.release()
         mediaPlayer = null
+        restoreVolume()
         wakeLock?.let { if (it.isHeld) it.release() }
+        LockScreenNotifier.update(this)
         super.onDestroy()
     }
 }
