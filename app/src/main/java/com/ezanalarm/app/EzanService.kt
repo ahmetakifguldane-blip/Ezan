@@ -42,12 +42,13 @@ class EzanService : Service() {
         applyAutoVolume()
         createChannel()
 
-        val stopIntent = Intent(this, EzanService::class.java).apply { action = "STOP" }
-        val stopPi = PendingIntent.getService(this, 2001, stopIntent, AlarmScheduler.piFlags())
-
+        val stopPi = PendingIntent.getService(
+            this, 2001, Intent(this, EzanService::class.java).apply { action = "STOP" }, AlarmScheduler.piFlags()
+        )
         val title = when (type) {
             "uyari" -> "Uyarı: $prayer"
-            "dua" -> "Ezan Duası"
+            "dua" -> prayer
+            "essaletu" -> "$prayer (Essalâtü Hayrun Minen Nevm)"
             else -> "$prayer Vakti"
         }
         val notification = NotificationCompat.Builder(this, "ezan_channel")
@@ -66,11 +67,10 @@ class EzanService : Service() {
         when (type) {
             "uyari" -> playRaw(R.raw.uyari_sesi, onFinished = { stopSelf() })
             "dua" -> playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
-            else -> {
-                playRaw(R.raw.ezan_sesi, onFinished = {
-                    playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
-                })
-            }
+            "essaletu" -> playRaw(R.raw.essaletu, onFinished = { stopSelf() })
+            else -> playRaw(R.raw.ezan_sesi, onFinished = {
+                playRaw(R.raw.ezan_duasi, onFinished = { stopSelf() })
+            })
         }
         return START_NOT_STICKY
     }
@@ -86,17 +86,15 @@ class EzanService : Service() {
             }
             val targetVol = (maxVol * (pct / 100.0)).roundToInt().coerceIn(1, maxVol)
             am.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     private fun restoreVolume() {
         val prev = previousAlarmVol ?: return
         try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            am.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
-        } catch (_: Exception) {
-        }
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
+        } catch (_: Exception) {}
         previousAlarmVol = null
     }
 
@@ -104,16 +102,15 @@ class EzanService : Service() {
         try {
             mediaPlayer?.release()
             val mp = MediaPlayer()
-            val audioAttr = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            mp.setAudioAttributes(audioAttr)
-
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
             val afd = resources.openRawResourceFd(resId)
             mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             afd.close()
-
             mp.isLooping = false
             mp.setOnCompletionListener { onFinished() }
             mp.prepare()
@@ -123,32 +120,23 @@ class EzanService : Service() {
             try {
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 val mp = MediaPlayer()
-                mp.setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-                )
+                mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
                 mp.setDataSource(this, uri)
                 mp.setOnCompletionListener { stopSelf() }
                 mp.prepare()
                 mp.start()
                 mediaPlayer = mp
-            } catch (_: Exception) {
-                stopSelf()
-            }
+            } catch (_: Exception) { stopSelf() }
         }
     }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                "ezan_channel",
-                "Ezan Alarm Bildirimleri",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
+            val ch = NotificationChannel("ezan_channel", "Ezan Alarm Bildirimleri", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(ch)
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
     }
 

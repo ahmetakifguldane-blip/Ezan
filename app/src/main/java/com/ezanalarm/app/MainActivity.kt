@@ -28,21 +28,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Eski Android 5.0 - 8.0 cihazlarda kilit ekranını uyandırmak için
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         } else {
             @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
-
         setContentView(R.layout.activity_main)
-
         tvNext = findViewById(R.id.tvNext)
         tvCountdown = findViewById(R.id.tvCountdown)
         tvDistrict = findViewById(R.id.tvDistrict)
@@ -51,11 +44,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStopMain).setOnClickListener {
             startService(Intent(this, EzanService::class.java).apply { action = "STOP" })
         }
-
         findViewById<Button>(R.id.btnOpenSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-
         AlarmScheduler.scheduleAll(this)
     }
 
@@ -89,9 +80,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateCountdown() {
         val (_, nextCal, _) = AlarmScheduler.getNextPrayer(this)
         val diffSec = ((nextCal.timeInMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-        val h = diffSec / 3600
-        val m = (diffSec % 3600) / 60
-        val s = diffSec % 60
-        tvCountdown.text = String.format(Locale.getDefault(), "%02d:%02d:%02d", h, m, s)
+        tvCountdown.text = String.format(
+            Locale.getDefault(), "%02d:%02d:%02d",
+            diffSec / 3600, (diffSec % 3600) / 60, diffSec % 60
+        )
     }
 }
